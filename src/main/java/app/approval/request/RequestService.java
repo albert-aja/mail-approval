@@ -167,6 +167,13 @@ public class RequestService {
         });
     }
 
+    /** The request a reference was issued for, if any. */
+    public Optional<Long> requestOf(String reference) {
+        return Optional.ofNullable(approvers.selectOne(new LambdaQueryWrapper<StepApprover>()
+                        .eq(StepApprover::getReferenceHash, Tokens.hash(reference))))
+                .map(a -> steps.selectById(a.getStepId()).getRequestId());
+    }
+
     public boolean cancel(long requestId, String actor, String channel) {
         return Boolean.TRUE.equals(tx.execute(status -> {
             Request request = requests.lock(requestId);
