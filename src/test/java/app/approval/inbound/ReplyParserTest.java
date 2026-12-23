@@ -53,9 +53,24 @@ class ReplyParserTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"Re: ", "FW: Fwd: ", "回复：", "答复: ", "AW: ", "Re[2]: "})
-    void ignoresReplyPrefixes(String prefix) {
-        assertEquals(REF, subject(prefix + SUBJECT).reference());
+    @ValueSource(strings = {"Re: ", "FW: ", "Fwd: ", "回复：", "答复: ", "转发: ", "AW: ", "Re[2]: "})
+    void repliesAndForwardsAreNotDecisions(String prefix) {
+        Reply r = subject(prefix + SUBJECT);
+        assertNull(r.reference());
+        assertTrue(r.failure().contains("button"));
+        assertEquals(12L, r.requestId());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"In-Reply-To: <a@x>", "References: <a@x>"})
+    void threadedMailIsNotADecision(String header) {
+        assertNull(headers(HOP + PASS + header + "\n").reference());
+    }
+
+    @Test
+    void hugeSubjectsAreRefusedWithoutOverflow() {
+        assertNull(subject("Re: ".repeat(20_000) + SUBJECT).reference());
+        assertNull(subject("APPROVE REQ-12 [" + "a ".repeat(50_000) + "]").reference());
     }
 
     @Test

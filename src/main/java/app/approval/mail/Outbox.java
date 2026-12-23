@@ -58,10 +58,20 @@ public class Outbox implements Notifications {
                 text.toString(), html(text.toString()), r.getId());
     }
 
+    @Override
+    public void stuck(Request r) {
+        String text = r.number() + " cannot be decided: no active approver is left at its current level. "
+                + "Replace the approvers or cancel it.\n\n" + summary(r);
+        directory.users().stream().filter(u -> u.getAdmin() && u.getActive()).forEach(admin ->
+                add("STUCK", admin.getEmail(), r.number() + " is stuck: " + r.getTitle(), text, html(text), r.getId()));
+    }
+
     /** Tells a verified, known sender why their reply changed nothing. */
-    public void refusal(String recipient, String reason) {
-        String text = "Your reply was not applied: " + reason;
-        add("REFUSAL", recipient, "Your reply was not applied", text, html(text), null);
+    public void refusal(String recipient, Long requestId, String reason) {
+        String about = requestId == null ? "Your reply" : "Your reply about REQ-" + requestId;
+        String text = about + " was not applied: " + reason + ".";
+        add("REFUSAL", recipient, "Your reply was not applied" + (requestId == null ? "" : ": REQ-" + requestId),
+                text, html(text), null);
     }
 
     private String summary(Request r) {

@@ -42,6 +42,36 @@ class DirectoryAdminController {
         return Map.of("waitingRequests", directory.deactivate(id));
     }
 
+    @PostMapping("/users/{id}/activate")
+    void activate(@PathVariable long id) {
+        directory.activate(id);
+    }
+
+    @GetMapping("/applications")
+    List<Application> applications() {
+        return directory.applications();
+    }
+
+    @PostMapping("/applications/{id}/secret")
+    ApplicationCreated rotateSecret(@PathVariable long id) {
+        return directory.rotateSecret(id);
+    }
+
+    @PostMapping("/applications/{id}/deactivate")
+    void deactivateApplication(@PathVariable long id) {
+        directory.deactivateApplication(id);
+    }
+
+    @GetMapping("/rules")
+    List<Rule> rules() {
+        return directory.rules();
+    }
+
+    @PostMapping("/rules/{id}/deactivate")
+    void deactivateRule(@PathVariable long id) {
+        directory.deactivateRule(id);
+    }
+
     @GetMapping("/types")
     List<RequestType> types() {
         return directory.types();

@@ -181,13 +181,48 @@ class ReplyFlowTest extends PostgresTest {
     @Test
     void oneUnreadableMailDoesNotBlockOthersAndIsRecordedAfterTenPolls() {
         mail.mails.put("bad", new byte[0]);
-        mail.unreadable.add("bad");
+        mail.gone.add("bad");
         reply("1", "one@example.com", "APPROVE", "");
         assertEquals(2, requests.history(request.getId()).size());
         for (int i = 0; i < 9; i++) {
             poller.poll();
         }
         assertTrue(reason("bad").contains("could not be read"));
+    }
+
+    @Test
+    void approversOwnReplyAllDoesNotApprove() {
+        receive("1", MailText.reply("one@example.com", "Re: " + MailText.linkSubject(toOne, "APPROVE"),
+                "No, do not approve this yet"));
+        assertEquals(1, requests.history(request.getId()).size());
+        assertTrue(MailText.part(mail.sent.getFirst(), "text/plain").contains("REQ-1"), "the answer names the request");
+    }
+
+    @Test
+    void storedSubjectsHoldNoReference() {
+        String subject = MailText.linkSubject(toOne, "APPROVE");
+        String reference = subject.substring(subject.indexOf('[') + 1, subject.indexOf(']'));
+        receive("1", MailText.reply("other@example.com", subject, ""));
+        receive("2", MailText.reply("one@example.com", subject.replace(" [", "%20%5B").replace("]", "%5D"), ""));
+        for (String stored : jdbc.queryForList("select subject from approval.inbound", String.class)) {
+            assertFalse(stored.contains(reference), stored);
+        }
+    }
+
+    @Test
+    void transientFetchFailureIsRetriedForeverAndShowsAsUnhealthy() throws InterruptedException {
+        mail.mails.put("1", MailText.reply("one@example.com", MailText.linkSubject(toOne, "APPROVE"), ""));
+        mail.unreadable.add("1");
+        var before = poller.lastSuccess();
+        Thread.sleep(5);
+        for (int i = 0; i < 25; i++) {
+            poller.poll();
+        }
+        assertEquals(before, poller.lastSuccess());
+        assertEquals(0, jdbc.queryForObject("select count(*) from approval.inbound", Integer.class));
+        mail.unreadable.clear();
+        poller.poll();
+        assertEquals(2, requests.history(request.getId()).size());
     }
 
     @Test

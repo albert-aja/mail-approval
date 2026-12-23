@@ -2,6 +2,7 @@ package app.approval.directory;
 
 import app.approval.ApiException;
 import app.approval.Tokens;
+import app.approval.config.ApprovalProperties;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -24,8 +25,12 @@ public class DirectoryService {
     private final RuleMapper rules;
     private final RuleLevelMapper levels;
 
+    private final List<String> senderDomains;
+
     DirectoryService(UserMapper users, ApplicationMapper applications, RequestTypeMapper types,
-                     RuleMapper rules, RuleLevelMapper levels) {
+                     RuleMapper rules, RuleLevelMapper levels, ApprovalProperties properties) {
+        this.senderDomains = properties.sender().allowedDomains().stream()
+                .map(d -> d.trim().toLowerCase(Locale.ROOT)).toList();
         this.users = users;
         this.applications = applications;
         this.types = types;
@@ -75,6 +80,46 @@ public class DirectoryService {
         user.setActive(false);
         users.updateById(user);
         return users.requestsWaitingOn(userId);
+    }
+
+    /** Whether a reply from this address can ever be accepted. */
+    public boolean canReply(String email) {
+        return senderDomains.contains(email.substring(email.lastIndexOf('@') + 1));
+    }
+
+    public void activate(long userId) {
+        User user = user(userId).orElseThrow(ApiException::notFound);
+        user.setActive(true);
+        users.updateById(user);
+    }
+
+    public List<Application> applications() {
+        return applications.selectList(new LambdaQueryWrapper<Application>().orderByAsc(Application::getId));
+    }
+
+    public ApplicationCreated rotateSecret(long applicationId) {
+        Application application = application(applicationId).orElseThrow(ApiException::notFound);
+        String secret = Tokens.random(32);
+        application.setSecretHash(Tokens.hash(secret));
+        applications.updateById(application);
+        return new ApplicationCreated(applicationId, application.getClientId(), secret);
+    }
+
+    public void deactivateApplication(long applicationId) {
+        Application application = application(applicationId).orElseThrow(ApiException::notFound);
+        application.setActive(false);
+        applications.updateById(application);
+    }
+
+    public List<Rule> rules() {
+        return rules.selectList(new LambdaQueryWrapper<Rule>().orderByAsc(Rule::getId));
+    }
+
+    /** Requests already submitted keep the levels they copied. */
+    public void deactivateRule(long ruleId) {
+        Rule rule = Optional.ofNullable(rules.selectById(ruleId)).orElseThrow(ApiException::notFound);
+        rule.setActive(false);
+        rules.updateById(rule);
     }
 
     public long createType(String code, String name) {
@@ -207,9 +252,14 @@ public class DirectoryService {
             if (level == null || level.isEmpty()) {
                 throw ApiException.invalid("Every level needs an approver");
             }
-            return level.stream().map(email -> activeUser(email)
-                    .orElseThrow(() -> ApiException.invalid("Unknown or inactive approver: " + email)).getId())
-                    .distinct().toList();
+            return level.stream().map(email -> {
+                User user = activeUser(email)
+                        .orElseThrow(() -> ApiException.invalid("Unknown or inactive approver: " + email));
+                if (!canReply(user.getEmail())) {
+                    throw ApiException.invalid("Replies from this domain would be refused: " + email);
+                }
+                return user.getId();
+            }).distinct().toList();
         }).toList();
     }
 

@@ -265,6 +265,16 @@ class RequestServiceTest extends PostgresTest {
     }
 
     @Test
+    void levelWithNoActiveApproverIsRecordedAndReported() {
+        Request r = submit();
+        directory.deactivate(id("boss@example.com"));
+        sent.stuck.clear();
+        decide("one@example.com", true);
+        assertEquals(List.of(r.getId()), sent.stuck);
+        assertEquals("STUCK", requests.history(r.getId()).getLast().getEvent());
+    }
+
+    @Test
     void historyRecordsEveryChange() {
         Request r = submit();
         decide("one@example.com", true);

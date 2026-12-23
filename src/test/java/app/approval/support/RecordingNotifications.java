@@ -15,6 +15,7 @@ public class RecordingNotifications implements Notifications {
 
     public final List<Asked> asked = Collections.synchronizedList(new ArrayList<>());
     public final List<String> finished = Collections.synchronizedList(new ArrayList<>());
+    public final List<Long> stuck = Collections.synchronizedList(new ArrayList<>());
     public boolean fails;
 
     @Override
@@ -28,6 +29,11 @@ public class RecordingNotifications implements Notifications {
     @Override
     public void finished(Request request, User requester) {
         finished.add(request.getState() + " " + requester.getEmail());
+    }
+
+    @Override
+    public void stuck(Request request) {
+        stuck.add(request.getId());
     }
 
     public String referenceFor(String email) {

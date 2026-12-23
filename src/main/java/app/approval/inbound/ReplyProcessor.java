@@ -83,7 +83,7 @@ public class ReplyProcessor {
         }
         String refusal = reply.failure() != null ? reply.failure() : decide(reply, user.get());
         if (refusal != null) {
-            outbox.refusal(user.get().getEmail(), refusal);
+            outbox.refusal(user.get().getEmail(), reply.requestId(), refusal);
         }
         return refusal;
     }
@@ -107,11 +107,20 @@ public class ReplyProcessor {
         Inbound row = new Inbound();
         row.setId(id);
         row.setSender(text(sender));
-        row.setSubject(text(subject));
+        row.setSubject(withoutReference(text(subject)));
         row.setState(refusal == null ? "APPLIED" : "REFUSED");
         row.setReason(refusal);
         row.setUnverified(unverified);
         inbound.updateById(row);
+    }
+
+    /** A reference still works after some refusals, so it is cut from what is stored and shown. */
+    private static String withoutReference(String subject) {
+        if (subject == null) {
+            return null;
+        }
+        String cut = subject.replaceFirst("(?is)(\\[|%5B).*", "[…]").replaceAll("[A-Za-z0-9_-]{16,}", "…");
+        return cut.length() > 500 ? cut.substring(0, 500) : cut;
     }
 
     private static String text(String value) {

@@ -54,6 +54,7 @@ If a pending request can no longer be decided (for example its approvers have le
 - Each approver and level gets a random single-use reference. The mail carries the full request details and has **Approve** and **Reject** `mailto:` links whose subject carries the action, request number and reference, for example `APPROVE REQ-1042 [k7Qm9x…]`. Remarks go in the body.
 - A reply is applied only if all hold: the sender passes the DMARC check already built; the reference exists; the sender is the approver it was issued to; that step is still open; the user is active.
 - So a forwarded approval mail cannot be used by another person.
+- A reply or forward (subject prefix, `In-Reply-To` or `References`) is never a decision, even from the right person.
 - A reply refused because the sender could not be verified is shown to the administrator, since it cannot safely be answered.
 - A refused reply gets an answer saying why (already decided, not yours, unreadable), only when the sender passed the DMARC check, is a known user, and the mail is not auto-generated. This stops loops and backscatter.
 - Inbound mail keeps its audit trail: `RECEIVED` → `APPLIED` or `REFUSED` with a reason. Applying a decision and marking the mail happen in one database transaction, so a crash cannot apply it twice.

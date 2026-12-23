@@ -203,7 +203,7 @@ public class RequestService {
                 throw ApiException.invalid("A step needs an approver");
             }
             List<User> users = emails.stream().map(email -> directory.activeUser(email)
-                    .filter(u -> !u.getId().equals(request.getRequesterId()))
+                    .filter(u -> !u.getId().equals(request.getRequesterId()) && directory.canReply(u.getEmail()))
                     .orElseThrow(() -> ApiException.invalid("Not an active approver for this request: " + email))).toList();
             approvers.delete(new LambdaQueryWrapper<StepApprover>().eq(StepApprover::getStepId, stepId));
             users.stream().map(User::getId).distinct().forEach(id -> addApprover(stepId, id));
@@ -252,6 +252,7 @@ public class RequestService {
     /** Gives each active approver of the step a fresh single-use reference and tells them. */
     private void open(Request request, Step step) {
         setState(step, StepState.OPEN);
+        int told = 0;
         for (StepApprover approver : approvers(step.getId())) {
             User user = directory.user(approver.getUserId()).orElseThrow();
             if (user.getActive()) {
@@ -259,7 +260,12 @@ public class RequestService {
                 approver.setReferenceHash(Tokens.hash(reference));
                 approvers.updateById(approver);
                 notifications.approvalNeeded(request, user, reference);
+                told++;
             }
+        }
+        if (told == 0) {
+            record(request, "system", "system", "STUCK", "No active approver at level " + step.getLevel());
+            notifications.stuck(request);
         }
     }
 

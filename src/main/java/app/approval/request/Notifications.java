@@ -8,4 +8,7 @@ public interface Notifications {
     void approvalNeeded(Request request, User approver, String reference);
 
     void finished(Request request, User requester);
+
+    /** A level opened with nobody able to decide it. */
+    void stuck(Request request);
 }

@@ -112,6 +112,39 @@ class DirectoryTest extends PostgresTest {
     }
 
     @Test
+    void approversMustBeAbleToReply() {
+        typeWithApprovers();
+        directory.createUser("x@elsewhere.test", "X", false);
+        assertStatus(HttpStatus.UNPROCESSABLE_ENTITY, () -> directory.createRule(rule(null, null, null, "x@elsewhere.test")));
+    }
+
+    @Test
+    void rulesApplicationsAndUsersCanBeChanged() throws Exception {
+        long type = typeWithApprovers();
+        long first = directory.createRule(rule(null, null, null, "a@example.com"));
+        var app = directory.createApplication("erp", List.of("PO"), null);
+        for (String path : new String[]{"/admin/rules/" + first + "/deactivate", "/admin/applications/" + app.id() + "/secret"}) {
+            mvc.perform(post(path).header("Authorization", "Bearer admin-token")).andExpect(status().isOk());
+        }
+        directory.createRule(rule(null, null, null, "b@example.com"));
+        assertEquals(1, directory.levelsFor(type, null, null).size());
+        assertTrue(directory.authenticate(app.clientId(), app.secret()).isEmpty(), "rotated");
+        String fresh = directory.rotateSecret(app.id()).secret();
+        assertTrue(directory.authenticate(app.clientId(), fresh).isPresent());
+        mvc.perform(post("/admin/applications/" + app.id() + "/deactivate").header("Authorization", "Bearer admin-token"))
+                .andExpect(status().isOk());
+        assertTrue(directory.authenticate(app.clientId(), fresh).isEmpty());
+        long a = directory.activeUser("a@example.com").orElseThrow().getId();
+        directory.deactivate(a);
+        mvc.perform(post("/admin/users/" + a + "/activate").header("Authorization", "Bearer admin-token"))
+                .andExpect(status().isOk());
+        assertTrue(directory.activeUser("a@example.com").isPresent());
+        mvc.perform(get("/admin/rules").header("Authorization", "Bearer admin-token")).andExpect(status().isOk());
+        mvc.perform(get("/admin/applications").header("Authorization", "Bearer admin-token"))
+                .andExpect(jsonPath("$[0].secretHash").doesNotExist());
+    }
+
+    @Test
     void deactivationListsWaitingRequests() {
         long type = typeWithApprovers();
         long a = directory.activeUser("a@example.com").orElseThrow().getId();

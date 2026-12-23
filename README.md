@@ -42,7 +42,9 @@ Repeating a `reference` with the same content returns the same request. `GET /ap
 | `GET /admin/requests?state=PENDING` | what is waiting, with step ids |
 | `POST /admin/requests/REQ-1/cancel` | close a stuck request |
 | `POST /admin/steps/{id}/approvers` `{"approvers":[...]}` | replace approvers; old links stop working |
-| `POST /admin/users/{id}/deactivate` | returns the requests that were waiting on them |
+| `POST /admin/users/{id}/deactivate` or `/activate` | deactivating returns the requests that were waiting on them |
+| `GET /admin/rules`, `POST /admin/rules/{id}/deactivate` | retire a rule before adding its replacement |
+| `GET /admin/applications`, `POST /admin/applications/{id}/secret` or `/deactivate` | rotate or revoke an application |
 | `GET /admin/inbound?state=REFUSED` | replies that changed nothing; **`unverified: true` ones got no answer** |
 | `GET /admin/outbox?state=FAILED`, `POST /admin/outbox/{id}/retry` | mail that could not be sent |
 
@@ -58,6 +60,8 @@ In Google Cloud, enable the Gmail API, create an OAuth client with an **internal
 
 - A crash can send an email twice. It cannot record a decision twice.
 - Approval links are personal: forwarding one does not let someone else approve.
+- Only the Approve and Reject buttons count. An ordinary reply or forward is answered and ignored.
+- Approvers must be in an allowed sender domain.
 - A requester never approves their own request.
 
 ## QA checklist before production
@@ -66,5 +70,6 @@ In Google Cloud, enable the Gmail API, create an OAuth client with an **internal
 - [ ] A forged `From` from outside changes nothing.
 - [ ] Approve and reject from every mail client in use; check remarks and that the links fill in the subject.
 - [ ] A forwarded approval mail cannot be used by someone else.
+- [ ] The buttons in every mail client open a **new** message, with no `In-Reply-To` header; otherwise genuine decisions are refused.
 - [ ] Out-of-office replies change nothing.
 - [ ] Logs hold no secret, password, token or approval reference.

@@ -18,8 +18,11 @@ import java.util.regex.Pattern;
 @Component
 public class ReplyParser {
 
-    private static final Pattern PREFIXES =
-            Pattern.compile("(?i)^\\s*((re|fw|fwd|aw|回复|答复|回覆|转发|轉寄)(\\[\\d+])?\\s*[:：]\\s*)+");
+    /** The Approve and Reject links start a new mail, so a genuine decision is never a reply or a forward. */
+    private static final Pattern REPLY_OR_FORWARD =
+            Pattern.compile("(?i)^\\s*(re|fw|fwd|aw|回复|答复|回覆|转发|轉寄)(\\[\\d+])?\\s*[:：]");
+    private static final Pattern NUMBER = Pattern.compile("(?i)REQ\\s*-\\s*(\\d{1,18})");
+    private static final int MAX_SUBJECT = 500;
     private static final Pattern COMMAND = Pattern.compile(
             "(?i)^(APPROVE|REJECT)\\s+REQ\\s*-\\s*(\\d{1,18})\\s*\\[([A-Za-z0-9_\\-\\s]+)]$");
 
@@ -53,6 +56,16 @@ public class ReplyParser {
             if (!verified) {
                 return failed(sender, subject, problem, false, auto);
             }
+            if (subject != null && subject.length() > MAX_SUBJECT) {
+                return failed(sender, null, "The subject was not recognised", true, auto);
+            }
+            if ((subject != null && REPLY_OR_FORWARD.matcher(subject).find())
+                    || message.getHeader("In-Reply-To") != null || message.getHeader("References") != null) {
+                Matcher number = NUMBER.matcher(subject == null ? "" : subject);
+                return new Reply(sender, subject, null, number.find() ? Long.valueOf(number.group(1)) : null, null, "",
+                        "Replies and forwards do not count. Use the Approve or Reject button in the approval mail",
+                        true, auto);
+            }
             Matcher command = COMMAND.matcher(clean(subject));
             if (!command.matches()) {
                 return failed(sender, subject, "The subject was not recognised", true, auto);
@@ -67,7 +80,7 @@ public class ReplyParser {
     }
 
     private static String clean(String subject) {
-        String cleaned = PREFIXES.matcher(subject == null ? "" : subject).replaceFirst("").strip();
+        String cleaned = subject == null ? "" : subject.strip();
         // some mail clients leave the mailto link's encoding in the subject
         if (cleaned.contains("%20") || cleaned.contains("%5B")) {
             cleaned = URLDecoder.decode(cleaned, StandardCharsets.UTF_8).strip();

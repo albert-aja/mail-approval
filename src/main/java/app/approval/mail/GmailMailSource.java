@@ -1,6 +1,7 @@
 package app.approval.mail;
 
 import app.approval.config.ApprovalProperties;
+import com.google.api.client.http.HttpResponseException;
 import com.google.api.services.gmail.Gmail;
 import com.google.api.services.gmail.model.*;
 
@@ -63,8 +64,14 @@ public class GmailMailSource implements MailSource, MailSender {
 
     @Override
     public byte[] fetchRaw(String sourceId) throws IOException {
-        Message message = gmail.users().messages().get(ME, sourceId).setFormat("raw").execute();
-        return message.decodeRaw();
+        try {
+            return gmail.users().messages().get(ME, sourceId).setFormat("raw").execute().decodeRaw();
+        } catch (HttpResponseException e) {
+            if (e.getStatusCode() == 404) {
+                throw new MailGone(sourceId);
+            }
+            throw e;
+        }
     }
 
     @Override
