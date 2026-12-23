@@ -7,9 +7,9 @@ COPY src src
 RUN mvn -q -B package -Dmaven.test.skip=true
 
 FROM docker.io/library/eclipse-temurin:21-jre
-RUN useradd --system --uid 10001 bridge
+RUN useradd --system --uid 10001 approval
 WORKDIR /app
-COPY --from=build /src/target/mail-bridge.jar .
+COPY --from=build /src/target/approval-system.jar .
 USER 10001
 EXPOSE 8080
-ENTRYPOINT ["java", "-jar", "mail-bridge.jar"]
+ENTRYPOINT ["java", "-jar", "approval-system.jar"]

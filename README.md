@@ -1,95 +1,70 @@
-# Mail Approval Connector
+# Approval system
 
-Reads approval mails from a service mailbox and forwards each one to the approval API. Replaces MuleSoft in the `mailto:` approval workflow.
-Design: [docs/superpowers/specs](docs/superpowers/specs/2026-12-23-mail-approval-connector-design.md).
+Holds approval requests, emails the approvers, records their decisions from email replies and tells the requester the result.
+Design: [docs/superpowers/specs/2026-12-23-approval-system-design.md](docs/superpowers/specs/2026-12-23-approval-system-design.md).
+
+This is part 1 of 3. There is no web screen or application callback yet.
 
 ## Build and run
 
 Needs JDK 21 and Maven 3.9. Tests start their own PostgreSQL.
 
     mvn verify
-    java -jar target/mail-bridge.jar          # reads the BRIDGE_* environment variables
-    docker build -t mail-bridge .
-    docker run --env-file .env -p 8080:8080 -v "$PWD/rules.yml:/app/rules.yml:ro" mail-bridge
+    java -jar target/approval-system.jar      # reads the APPROVAL_* environment variables
+    docker build -t approval-system . && docker run --env-file .env -p 8080:8080 approval-system
 
-Run **one** instance. All variables are listed in [.env.example](.env.example). A missing required value stops startup.
+Run **one** instance. All variables are listed in [.env.example](.env.example).
 
-## Rules and overrides
+## Set up
 
-`BRIDGE_RULES_FILE` (default `./rules.yml`) is an extra Spring config file that must define `bridge.parser.rules`; without rules the service does not start. Start from [rules.example.yml](rules.example.yml).
+All `/admin` calls need `Authorization: Bearer $APPROVAL_ADMIN_TOKEN`. Serve them over TLS only.
 
-```yaml
-bridge:
-  parser:
-    rules:
-      - name: stm-edit-value
-        # must define the groups docNo and action
-        subject-regex: '(?i)^STM\s*\|\s*EDIT VALUE\s*\|\s*(?<docNo>[^|]+?)\s*\|\s*(?<action>[A-Z]+)$'
-        application-name: STM
-        category: EDIT VALUE
-        actions: {APPROVE: APPROVE, REJECT: REJECT}
-        # additional-info: fixed text
-        # additional-info-regex: 'Ref:\s*(\S+)'
-  api:
-    field-names:            # only if the receiver wants other JSON keys
-      documentNo: Document No
-    headers:                # extra headers; keep the brackets
-      '[client-id]': ${BRIDGE_API_CLIENT_ID}
-```
+    POST /admin/users          {"email":"lead@your-domain","name":"Team lead"}
+    POST /admin/types          {"code":"PO","name":"Purchase order"}
+    POST /admin/rules          {"type":"PO","currency":"USD","min":0,"max":1000,"levels":[["lead@your-domain"]]}
+    POST /admin/applications   {"name":"erp","types":["PO"]}      -> clientId and secret, shown once
 
-nginx drops headers containing `_` unless `underscores_in_headers on`; the last lines send a dashed form as well.
+A rule without `currency` applies whatever the amount. A type has either one such rule, or rules per currency and amount range (`min` included, `max` excluded). `levels` run in order; any one person at a level decides.
 
-## Supabase
+## Submit a request
 
-Use the **session pooler** URL (port 5432) with `sslmode=require`. The first start creates the private schema `mail_bridge` with row level security on. Do not add it to the Data API's exposed schemas.
+    POST /api/requests
+    client-id: ...
+    client-secret: ...
+    {"type":"PO","title":"Laptops","details":"...","amount":900,"currency":"USD","requester":"someone@your-domain","reference":"ERP-1"}
 
-## Gmail access
+Repeating a `reference` with the same content returns the same request. `GET /api/requests/REQ-1` shows its state and history; `POST /api/requests/REQ-1/cancel` cancels it. An application is trusted to name the requester correctly, so give each only the types it needs.
 
-1. In Google Cloud, enable the Gmail API and create an OAuth client (Desktop app) with an **internal** consent screen, so the refresh token does not expire.
-2. Signed in as the service mailbox, authorise the client for `https://www.googleapis.com/auth/gmail.modify` and keep the refresh token.
-3. Put the client id, secret and refresh token in the `BRIDGE_GMAIL_*` variables.
+## Operate
 
-## Cut-over from MuleSoft
+| Call | For |
+|---|---|
+| `GET /admin/requests?state=PENDING` | what is waiting, with step ids |
+| `POST /admin/requests/REQ-1/cancel` | close a stuck request |
+| `POST /admin/steps/{id}/approvers` `{"approvers":[...]}` | replace approvers; old links stop working |
+| `POST /admin/users/{id}/deactivate` | returns the requests that were waiting on them |
+| `GET /admin/inbound?state=REFUSED` | replies that changed nothing; **`unverified: true` ones got no answer** |
+| `GET /admin/outbox?state=FAILED`, `POST /admin/outbox/{id}/retry` | mail that could not be sent |
 
-1. Stop the MuleSoft flow. The two must never read one mailbox at the same time.
-2. Set `BRIDGE_INGEST_NOT_BEFORE` to that moment.
-3. Start this service. Mail that MuleSoft had not handled before that moment needs manual follow-up.
+`/actuator/health` reports `DOWN` when the database is unreachable or the mailbox has not been listed for five poll intervals.
 
-## Operating
+## Supabase and Gmail
 
-| State | Meaning | Mailbox label | What to do |
-|---|---|---|---|
-| `RECEIVED`, `SENDING`, `RETRY_PENDING` | in progress | none | nothing |
-| `COMPLETED` | API accepted | processed | nothing |
-| `PARSE_FAILED` | not understood or sender not trusted | error | fix the rule, then replay |
-| `BUSINESS_REJECTED` | API answered `success: false` (STM also does this for its own errors) | error | check the reason, replay if it was a fault |
-| `DEAD_LETTER` | gave up, or outcome unknown | error | **check the target system first**, then replay |
+Use the Supabase **session pooler** URL with `sslmode=require`. The first start creates the private schema `approval`; do not expose it through the Data API.
 
-With `BRIDGE_ADMIN_TOKEN` set:
-
-    curl -H "Authorization: Bearer $TOKEN" localhost:8080/admin/messages?state=DEAD_LETTER
-    curl -H "Authorization: Bearer $TOKEN" localhost:8080/admin/messages/12
-    curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/admin/messages/12/replay
-
-Serve these over TLS only. `/actuator/health` reports `DOWN` when the database is unreachable or the mailbox has not been listed for five poll intervals. There are no failure e-mails: alert on health, and watch the error label.
+In Google Cloud, enable the Gmail API, create an OAuth client with an **internal** consent screen, and authorise it as the service mailbox for `https://www.googleapis.com/auth/gmail.modify` (reads, labels and sends).
 
 ## Things to know
 
-- A timeout can follow a request the API did process. It is retried, so **the receiving API must tolerate a repeat**.
-- Two separate mails for one document are both sent; the API decides.
-- `Re:`, `Fwd:`, `回复:`, `转发:` and similar are stripped, so forwarding an approval mail to the mailbox counts as approving it.
-- Allowed domains match exactly; list each subdomain.
-- The API must check that the sender may approve the document.
-- A mail that cannot be read for 10 polls is stored as `PARSE_FAILED`.
-- If the Gmail token belongs to another account than `BRIDGE_MAILBOX`, nothing is read and health goes down.
+- A crash can send an email twice. It cannot record a decision twice.
+- Approval links are personal: forwarding one does not let someone else approve.
+- A requester never approves their own request.
 
 ## QA checklist before production
 
-- [ ] **Sender check, with real mails** (external, same-domain and any relay route). Open "Show original". The first `Authentication-Results` header must start `mx.google.com;`, hold one `dmarc=pass` with `header.from=<sender domain>`, and sit below a `Received:` containing `by mx.google.com`, with only `Received: by 2002:...` hops above that. Mail sent inside one Workspace domain may not: if so, it will be `PARSE_FAILED`, and the rule in `SenderVerifier` needs revisiting. Do not simply turn the check off.
-- [ ] A forged `From` from outside is `PARSE_FAILED`.
-- [ ] Approve and reject from each mail client in use; check the remarks.
-- [ ] Out-of-office reply is not approved.
-- [ ] API down, then up: the message retries and completes once.
-- [ ] Kill the process while sending: the message is held as outcome unknown.
-- [ ] Labels appear; labelled mail is not read again.
-- [ ] Logs contain no client secret, database password or Gmail token.
+- [ ] **Sender check with real mails** from approvers. In "Show original", the first `Authentication-Results` header must start `mx.google.com;`, hold one `dmarc=pass` with `header.from=<their domain>`, and sit below a `Received:` containing `by mx.google.com`, with only `Received: by 2002:...` hops above that. If not, their approvals are refused and `SenderVerifier` needs revisiting. Do not just turn the check off.
+- [ ] A forged `From` from outside changes nothing.
+- [ ] Approve and reject from every mail client in use; check remarks and that the links fill in the subject.
+- [ ] A forwarded approval mail cannot be used by someone else.
+- [ ] Out-of-office replies change nothing.
+- [ ] Logs hold no secret, password, token or approval reference.

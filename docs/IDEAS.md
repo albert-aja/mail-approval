@@ -1,6 +1,6 @@
 # Ideas: features and UI/UX improvements
 
-Candidates only; none is committed to. Size: **S** = days, **M** = about a week or two, **L** = longer.
+Candidates only; none is committed to. Written for the earlier forwarding connector, so read "replay" and "target system" in that light; the web screens and replies to approvers are now part of the design. Size: **S** = days, **M** = about a week or two, **L** = longer.
 
 ## Suggested next
 1. **Tell the approver when an approval fails** (M). Today they see nothing and assume it worked.
