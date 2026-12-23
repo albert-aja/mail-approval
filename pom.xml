@@ -7,7 +7,7 @@
     <version>3.5.16</version>
   </parent>
   <groupId>app</groupId>
-  <artifactId>mail-bridge</artifactId>
+  <artifactId>approval-system</artifactId>
   <version>1.0.0</version>
   <properties><java.version>21</java.version></properties>
   <dependencyManagement>
@@ -38,7 +38,7 @@
     <dependency><groupId>io.zonky.test</groupId><artifactId>embedded-postgres</artifactId><version>2.2.3</version><scope>test</scope></dependency>
   </dependencies>
   <build>
-    <finalName>mail-bridge</finalName>
+    <finalName>approval-system</finalName>
     <plugins>
       <plugin><groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId></plugin>
     </plugins>
