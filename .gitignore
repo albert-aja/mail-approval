@@ -1,0 +1,6 @@
+target/
+*.log
+rules.yml
+.env
+*.local.yml
+.superpowers/

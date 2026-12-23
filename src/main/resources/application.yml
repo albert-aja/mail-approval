@@ -1,0 +1,76 @@
+spring:
+  config:
+    import: optional:file:${BRIDGE_RULES_FILE:./rules.yml}
+  datasource:
+    url: ${BRIDGE_DB_URL:}
+    username: ${BRIDGE_DB_USER:}
+    password: ${BRIDGE_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 5
+      schema: mail_bridge
+      # without these a silently dropped connection can block a job indefinitely
+      data-source-properties:
+        socketTimeout: 60
+        connectTimeout: 10
+        tcpKeepAlive: "true"
+  flyway:
+    schemas: mail_bridge
+    default-schema: mail_bridge
+  threads:
+    virtual:
+      enabled: false
+  task:
+    scheduling:
+      pool:
+        size: 3
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  health:
+    diskspace:
+      enabled: false
+
+mybatis-plus:
+  global-config:
+    banner: false
+
+bridge:
+  scheduling: true
+  mail:
+    mailbox: ${BRIDGE_MAILBOX:}
+    ingest-not-before: ${BRIDGE_INGEST_NOT_BEFORE:}
+    window: ${BRIDGE_MAIL_WINDOW:14d}
+    poll-interval: ${BRIDGE_POLL_INTERVAL:60s}
+    processed-label: ${BRIDGE_PROCESSED_LABEL:approval-processed}
+    error-label: ${BRIDGE_ERROR_LABEL:approval-error}
+    gmail:
+      client-id: ${BRIDGE_GMAIL_CLIENT_ID:}
+      client-secret: ${BRIDGE_GMAIL_CLIENT_SECRET:}
+      refresh-token: ${BRIDGE_GMAIL_REFRESH_TOKEN:}
+  parser:
+    allowed-sender-domains: ${BRIDGE_ALLOWED_SENDER_DOMAINS:}
+    require-sender-auth: ${BRIDGE_REQUIRE_SENDER_AUTH:true}
+    auth-server-id: ${BRIDGE_AUTH_SERVER_ID:mx.google.com}
+    # bridge.parser.rules comes from BRIDGE_RULES_FILE (see rules.example.yml); none means no startup.
+  api:
+    url: ${BRIDGE_API_URL:}
+    headers:
+      # brackets keep the underscore, which Spring would otherwise drop from a map key
+      '[client_id]': ${BRIDGE_API_CLIENT_ID:}
+      '[client_secret]': ${BRIDGE_API_CLIENT_SECRET:}
+    connect-timeout: ${BRIDGE_API_CONNECT_TIMEOUT:10s}
+    read-timeout: ${BRIDGE_API_READ_TIMEOUT:30s}
+  dispatch:
+    base-backoff: 30s
+    max-backoff: 30m
+    max-attempts: ${BRIDGE_MAX_ATTEMPTS:8}
+    lease: 2m
+    crash-recovery: ${BRIDGE_CRASH_RECOVERY:HOLD}
+  admin:
+    token: ${BRIDGE_ADMIN_TOKEN:}
